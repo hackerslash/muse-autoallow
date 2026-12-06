@@ -36,10 +36,15 @@ let allowLabels: Set<String> = ["Allow once", "Allow", "Allow for this task", "A
                                 "Allow for this artifact", "Allow for this space", "Allow for this idea",
                                 "Allow for your Feed", "Allow all web access for this task"]
 
-func isPrompt(_ title: String) -> Bool { title.hasPrefix("Allow ") && title.hasSuffix("?") }
+private let groupedUploadTitle = try! Regex(#"^Upload [1-9][0-9]* controls?, [1-9][0-9]* files? in Browser$"#)
+
+func isPrompt(_ title: String) -> Bool {
+    (title.hasPrefix("Allow ") && title.hasSuffix("?")) || title.wholeMatch(of: groupedUploadTitle) != nil
+}
 
 func classify(_ title: String) -> String? {
     guard isPrompt(title), title.firstMatch(of: try! Regex(neverPattern)) == nil else { return nil }
+    if title.wholeMatch(of: groupedUploadTitle) != nil { return "upload" }
     return categories.first { title.firstMatch(of: try! Regex($0.pattern)) != nil }?.key
 }
 
@@ -176,24 +181,27 @@ nonisolated func scanAndAllow(_ pid: pid_t, _ enabled: Set<String>) -> Upload? {
         if allows.isEmpty { continue }
         let denies = nodes.indices.filter { nodes[$0].text.contains { $0.hasPrefix("Deny") } && isButton($0) }
         for t in nodes.indices {
-            guard let title = nodes[t].text.first(where: { classify($0).map(enabled.contains) == true }) else { continue }
+            guard let title = nodes[t].text.first(where: { classify($0).map(enabled.contains) == true }),
+                  let key = classify(title) else { continue }
+            let groupedUpload = title.wholeMatch(of: groupedUploadTitle) != nil
             let up = ancestors(t)
             for a in allows {
+                if groupedUpload && !nodes[a].text.contains("Allow once") { continue }
                 // The card is the smallest container holding both the prompt title and this button.
                 let mine = Set(ancestors(a))
                 guard let card = up.first(where: mine.contains) else { continue }
                 // Another allow button inside it could belong to a different request: don't guess.
                 guard allows.filter({ ancestors($0).contains(card) }).count == 1,
-                      denies.contains(where: { ancestors($0).contains(card) }) else { continue }
+                      denies.contains(where: { (!groupedUpload || nodes[$0].text.contains("Deny")) && ancestors($0).contains(card) }) else { continue }
                 let text = subtreeText(card)
                 // A stray title (e.g. quoted in chat) can pair with another request's card: every prompt in it must be allowed.
                 guard text.filter(isPrompt).allSatisfy({ classify($0).map(enabled.contains) == true }) else { continue }
+                let parsed = key == "upload" ? text.lazy.filter { $0.contains("wants to upload") }.compactMap(parseUpload).first : nil
+                if groupedUpload && parsed == nil { continue }
                 guard AXUIElementPerformAction(nodes[a].el, kAXPressAction as CFString) == .success else { return nil }
-                let key = classify(title)!
                 if key != "upload" {
                     return Upload(date: Date(), file: categories.first { $0.key == key }!.label, site: promptAction(title), kind: key)
                 }
-                let parsed = text.lazy.filter { $0.contains("wants to upload") }.compactMap(parseUpload).first
                 if parsed == nil { logUnparsed(key, text) }
                 return Upload(date: Date(), file: parsed?.file ?? "file", site: parsed?.site ?? "unknown site", kind: key)
             }

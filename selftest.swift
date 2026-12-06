@@ -17,6 +17,11 @@
         precondition(af?.file == "a file" && af?.site == "careers.kula.ai")
         let cases: [(String, String?)] = [
             ("Allow Vondu to upload this file using Browser?", "upload"),
+            ("Upload 1 controls, 1 files in Browser", "upload"),
+            ("Upload 2 controls, 3 files in Browser", "upload"),
+            ("Upload 1 control, 1 file in Browser", "upload"),
+            ("Upload 1 controls, 1 files in Slack", nil),
+            ("Upload 1 controls, 1 files in Browser and submit", nil),
             ("Allow Vondu to access truist.com?", "web"),
             ("Allow Vondu to share information with api.notion.com?", "web"),
             ("Allow Vondu to share information with coloradowinefest.com for Morning Briefing?", "web"),
